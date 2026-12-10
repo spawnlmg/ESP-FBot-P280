@@ -4,6 +4,7 @@
 
 #include <cinttypes>
 #include <cmath>
+#include <cstdio>
 
 #ifdef USE_ESP32
 
@@ -317,6 +318,28 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
     ESP_LOGVV(TAG, "Unknown function code: 0x%02x", data[1]);
     return;
   }
+
+  // --- ВРЕМЕННЫЙ ДАМП ПАКЕТА 0x04 ДЛЯ AFERIY P280 ---
+  char hex_buf[600];
+  size_t pos = 0;
+  for (uint16_t i = 0; i < length && pos + 4 < sizeof(hex_buf); i++) {
+    pos += snprintf(hex_buf + pos, sizeof(hex_buf) - pos, "%02X ", data[i]);
+  }
+  hex_buf[pos] = '\0';
+  ESP_LOGI(TAG, "RX 0x04 (%u bytes) RAW: %s", length, hex_buf);
+
+  uint16_t charge_level_raw = this->get_register(data, length, 2);
+  uint16_t reg13_val = this->get_register(data, length, 13);
+  ESP_LOGI(TAG, "charge_level_raw (reg2)=%u | reg13=%u", charge_level_raw, reg13_val);
+
+  uint16_t max_regs = (length > 6) ? (length - 6) / 2 : 0;
+  for (uint16_t r = 0; r < max_regs; r++) {
+    uint16_t val = this->get_register(data, length, r);
+    if (val != 0) {
+      ESP_LOGI(TAG, "  0x04 reg[%02u] = %u (0x%04X)", r, val, val);
+    }
+  }
+  // ------------------------------------------------
   
   // Parse key registers
   float battery_percent = this->get_register(data, length, 56) / 10.0f;
@@ -326,7 +349,6 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
   
   // Charge level: register 2, values 1-5 map to 300W-1100W (increment by 200W)
   // 1 = 300, 2 = 500, 3 = 700, 4 = 900, 5 = 1100W
-  uint16_t charge_level_raw = this->get_register(data, length, 2);
   uint16_t charge_level_watts = 0;
   if (charge_level_raw >= 1 && charge_level_raw <= 5) {
     charge_level_watts = 300 + ((charge_level_raw - 1) * 200);
@@ -476,6 +498,24 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
 }
 
 void Fbot::parse_settings_notification(const uint8_t *data, uint16_t length) {
+  // --- ВРЕМЕННЫЙ ДАМП НАСТРОЕК 0x03 ДЛЯ AFERIY P280 ---
+  char hex_buf[600];
+  size_t pos = 0;
+  for (uint16_t i = 0; i < length && pos + 4 < sizeof(hex_buf); i++) {
+    pos += snprintf(hex_buf + pos, sizeof(hex_buf) - pos, "%02X ", data[i]);
+  }
+  hex_buf[pos] = '\0';
+  ESP_LOGI(TAG, "RX 0x03 (%u bytes) RAW: %s", length, hex_buf);
+
+  uint16_t max_regs = (length > 6) ? (length - 6) / 2 : 0;
+  for (uint16_t r = 0; r < max_regs; r++) {
+    uint16_t val = this->get_register(data, length, r);
+    if (val != 0) {
+      ESP_LOGI(TAG, "  0x03 reg[%02u] = %u (0x%04X)", r, val, val);
+    }
+  }
+  // ---------------------------------------------------
+
   // Parse holding registers (settings) from 0x1103 response
   ESP_LOGD(TAG, "Received settings notification");
   
