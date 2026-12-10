@@ -65,7 +65,7 @@ void Fbot::dump_config() {
   LOG_SENSOR("  ", "DC Input Power", this->dc_input_power_sensor_);
   LOG_SENSOR("  ", "Input Power", this->input_power_sensor_);
   LOG_SENSOR("  ", "Output Power", this->output_power_sensor_);
-  LOG_SENSOR("  ", "System Power", this->system_power_sensor_);
+  LOG_SENSOR("  ", "AC In Voltage", this->ac_in_voltage_sensor_);
   LOG_SENSOR("  ", "Total Power", this->total_power_sensor_);
   LOG_SENSOR("  ", "Remaining Time", this->remaining_time_sensor_);
   LOG_SENSOR("  ", "Charge Threshold", this->threshold_charge_sensor_);
@@ -319,27 +319,16 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
     return;
   }
 
-  // --- ВРЕМЕННЫЙ ДАМП ПАКЕТА 0x04 ДЛЯ AFERIY P280 ---
-  char hex_buf[600];
-  size_t pos = 0;
-  for (uint16_t i = 0; i < length && pos + 4 < sizeof(hex_buf); i++) {
-    pos += snprintf(hex_buf + pos, sizeof(hex_buf) - pos, "%02X ", data[i]);
-  }
-  hex_buf[pos] = '\0';
-  ESP_LOGI(TAG, "RX 0x04 (%u bytes) RAW: %s", length, hex_buf);
-
-  uint16_t charge_level_raw = this->get_register(data, length, 2);
-  uint16_t reg13_val = this->get_register(data, length, 13);
-  ESP_LOGI(TAG, "charge_level_raw (reg2)=%u | reg13=%u", charge_level_raw, reg13_val);
-
-  uint16_t max_regs = (length > 6) ? (length - 6) / 2 : 0;
-  for (uint16_t r = 0; r < max_regs; r++) {
-    uint16_t val = this->get_register(data, length, r);
-    if (val != 0) {
-      ESP_LOGI(TAG, "  0x04 reg[%02u] = %u (0x%04X)", r, val, val);
+  // Raw dump of 0x04 packet on VERBOSE level
+  if (esp_log_level_get(TAG) >= ESP_LOG_VERBOSE) {
+    char hex_buf[600];
+    size_t pos = 0;
+    for (uint16_t i = 0; i < length && pos + 4 < sizeof(hex_buf); i++) {
+      pos += snprintf(hex_buf + pos, sizeof(hex_buf) - pos, "%02X ", data[i]);
     }
+    hex_buf[pos] = '\0';
+    ESP_LOGV(TAG, "RX 0x04 (%u bytes) RAW: %s", length, hex_buf);
   }
-  // ------------------------------------------------
   
   // Parse key registers
   float battery_percent = this->get_register(data, length, 56) / 10.0f;
@@ -347,11 +336,12 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
   float battery_percent_s1 = this->get_register(data, length, 53) / 10.0f - 1.0f;
   float battery_percent_s2 = this->get_register(data, length, 55) / 10.0f - 1.0f;
   
-  // Charge level: register 2, values 1-5 map to 300W-1100W (increment by 200W)
-  // 1 = 300, 2 = 500, 3 = 700, 4 = 900, 5 = 1100W
+  // Charge level for AFERIY P280: register 2, values 1-5 map to 600W-1800W (increment by 300W)
+  // 1 = 600, 2 = 900, 3 = 1200, 4 = 1500, 5 = 1800W
+  uint16_t charge_level_raw = this->get_register(data, length, 2);
   uint16_t charge_level_watts = 0;
   if (charge_level_raw >= 1 && charge_level_raw <= 5) {
-    charge_level_watts = 300 + ((charge_level_raw - 1) * 200);
+    charge_level_watts = 600 + ((charge_level_raw - 1) * 300);
   }
   
   // Determine if extra batteries are connected (raw value of 0 means disconnected)
@@ -369,11 +359,11 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
   uint16_t dc_input_watts = this->get_register(data, length, 4);
   uint16_t input_watts = this->get_register(data, length, 6);
   uint16_t total_watts = this->get_register(data, length, 20);
-  uint16_t system_watts = this->get_register(data, length, 21);
   uint16_t output_watts = this->get_register(data, length, 39);
   uint16_t state_flags = this->get_register(data, length, 41);
   float ac_out_voltage = this->get_register(data, length, 18) * 0.1f;
   float ac_out_frequency = this->get_register(data, length, 19) * 0.1f;
+  float ac_in_voltage = this->get_register(data, length, 21) * 0.1f;
   float ac_in_frequency = this->get_register(data, length, 22) * 0.01f;
   uint16_t time_to_full = this->get_register(data, length, 58);
   uint16_t remaining_minutes = this->get_register(data, length, 59);
@@ -408,8 +398,8 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
   if (this->output_power_sensor_ != nullptr) {
     this->output_power_sensor_->publish_state(output_watts);
   }
-  if (this->system_power_sensor_ != nullptr) {
-    this->system_power_sensor_->publish_state(system_watts);
+  if (this->ac_in_voltage_sensor_ != nullptr) {
+    this->ac_in_voltage_sensor_->publish_state(ac_in_voltage);
   }
   if (this->total_power_sensor_ != nullptr) {
     this->total_power_sensor_->publish_state(total_watts);
@@ -492,29 +482,22 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
     this->light_switch_->publish_state(light_state);
   }
   
-  ESP_LOGD(TAG, "Battery: %.1f%% S1:%.1f%%(con:%d) S2:%.1f%%(con:%d), Input: %dW, Output: %dW, USB: %d, DC: %d, AC: %d", 
+  ESP_LOGD(TAG, "Battery: %.1f%% S1:%.1f%%(con:%d) S2:%.1f%%(con:%d), Input: %dW, Output: %dW, AC In: %.1fV, USB: %d, DC: %d, AC: %d", 
            battery_percent, battery_percent_s1, battery_s1_connected, battery_percent_s2, battery_s2_connected, 
-           input_watts, output_watts, usb_state, dc_state, ac_state);
+           input_watts, output_watts, ac_in_voltage, usb_state, dc_state, ac_state);
 }
 
 void Fbot::parse_settings_notification(const uint8_t *data, uint16_t length) {
-  // --- ВРЕМЕННЫЙ ДАМП НАСТРОЕК 0x03 ДЛЯ AFERIY P280 ---
-  char hex_buf[600];
-  size_t pos = 0;
-  for (uint16_t i = 0; i < length && pos + 4 < sizeof(hex_buf); i++) {
-    pos += snprintf(hex_buf + pos, sizeof(hex_buf) - pos, "%02X ", data[i]);
-  }
-  hex_buf[pos] = '\0';
-  ESP_LOGI(TAG, "RX 0x03 (%u bytes) RAW: %s", length, hex_buf);
-
-  uint16_t max_regs = (length > 6) ? (length - 6) / 2 : 0;
-  for (uint16_t r = 0; r < max_regs; r++) {
-    uint16_t val = this->get_register(data, length, r);
-    if (val != 0) {
-      ESP_LOGI(TAG, "  0x03 reg[%02u] = %u (0x%04X)", r, val, val);
+  // Raw dump of 0x03 packet on VERBOSE level
+  if (esp_log_level_get(TAG) >= ESP_LOG_VERBOSE) {
+    char hex_buf[600];
+    size_t pos = 0;
+    for (uint16_t i = 0; i < length && pos + 4 < sizeof(hex_buf); i++) {
+      pos += snprintf(hex_buf + pos, sizeof(hex_buf) - pos, "%02X ", data[i]);
     }
+    hex_buf[pos] = '\0';
+    ESP_LOGV(TAG, "RX 0x03 (%u bytes) RAW: %s", length, hex_buf);
   }
-  // ---------------------------------------------------
 
   // Parse holding registers (settings) from 0x1103 response
   ESP_LOGD(TAG, "Received settings notification");
@@ -848,8 +831,8 @@ void Fbot::reset_sensors_to_unknown() {
   if (this->output_power_sensor_ != nullptr) {
     this->output_power_sensor_->publish_state(NAN);
   }
-  if (this->system_power_sensor_ != nullptr) {
-    this->system_power_sensor_->publish_state(NAN);
+  if (this->ac_in_voltage_sensor_ != nullptr) {
+    this->ac_in_voltage_sensor_->publish_state(NAN);
   }
   if (this->total_power_sensor_ != nullptr) {
     this->total_power_sensor_->publish_state(NAN);
