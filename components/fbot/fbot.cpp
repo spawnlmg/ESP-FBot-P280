@@ -407,7 +407,6 @@ void FbotComponent::parse_notification(const uint8_t *data, uint16_t length) {
     reg[i] = (static_cast<uint16_t>(data[offset]) << 8) | data[offset + 1];
   }
 
-  // Полный RAW-дамп и ненулевые регистры 0x04 при уровне лога DEBUG
   ESP_LOGD(TAG, "RX 0x04 (%d regs) RAW: %s", num_regs, format_hex_bytes(data, length).c_str());
   std::string regs_dump;
   char rbuf[24];
@@ -419,7 +418,6 @@ void FbotComponent::parse_notification(const uint8_t *data, uint16_t length) {
   }
   ESP_LOGD(TAG, "0x04 NON-ZERO: %s", regs_dump.c_str());
 
-  // --- Мощности ---
   if (this->ac_input_watts_sensor_ != nullptr) {
     this->ac_input_watts_sensor_->publish_state(reg[3]);
   }
@@ -459,7 +457,6 @@ void FbotComponent::parse_notification(const uint8_t *data, uint16_t length) {
     this->ac_in_frequency_sensor_->publish_state(reg[22] / 100.0f);
   }
 
-  // --- Индивидуальные USB-порты (десятые доли Ватта) ---
   if (this->usb_a1_watts_sensor_ != nullptr && num_regs > 24) {
     this->usb_a1_watts_sensor_->publish_state(reg[24] / 10.0f);
   }
@@ -557,7 +554,6 @@ void FbotComponent::parse_settings_notification(const uint8_t *data, uint16_t le
     reg[i] = (static_cast<uint16_t>(data[offset]) << 8) | data[offset + 1];
   }
 
-  // Полный RAW-дамп и ненулевые регистры 0x03 при уровне лога DEBUG
   ESP_LOGD(TAG, "RX 0x03 (%d regs) RAW: %s", num_regs, format_hex_bytes(data, length).c_str());
   std::string regs_dump;
   char rbuf[24];
