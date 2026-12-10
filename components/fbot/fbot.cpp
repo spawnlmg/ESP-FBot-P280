@@ -319,14 +319,34 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
     return;
   }
 
-  // Дамп пакета 0x04 (уровень DEBUG)
-  char hex_buf[600];
+  // Дамп пакета 0x04 в две строки, чтобы не упираться в лимит буфера ESP_LOGD (~512 байт)
+  char hex_buf[300];
+  uint16_t mid = (length > 84) ? 84 : length;
+
   size_t pos = 0;
-  for (uint16_t i = 0; i < length && pos + 4 < sizeof(hex_buf); i++) {
+  for (uint16_t i = 0; i < mid && pos + 4 < sizeof(hex_buf); i++) {
     pos += snprintf(hex_buf + pos, sizeof(hex_buf) - pos, "%02X ", data[i]);
   }
   hex_buf[pos] = '\0';
-  ESP_LOGD(TAG, "RX 0x04 (%u bytes) RAW: %s", length, hex_buf);
+  ESP_LOGD(TAG, "RX 0x04 (%u bytes) [000..%03u]: %s", length, mid - 1, hex_buf);
+
+  if (length > mid) {
+    pos = 0;
+    for (uint16_t i = mid; i < length && pos + 4 < sizeof(hex_buf); i++) {
+      pos += snprintf(hex_buf + pos, sizeof(hex_buf) - pos, "%02X ", data[i]);
+    }
+    hex_buf[pos] = '\0';
+    ESP_LOGD(TAG, "RX 0x04 (%u bytes) [%03u..%03u]: %s", length, mid, length - 1, hex_buf);
+  }
+
+  // Побитовый вывод Reg 41 (state_flags)
+  uint16_t reg41_val = this->get_register(data, length, 41);
+  char bits_str[20];
+  for (int b = 15; b >= 0; b--) {
+    bits_str[15 - b] = (reg41_val & (1 << b)) ? '1' : '0';
+  }
+  bits_str[16] = '\0';
+  ESP_LOGD(TAG, "Reg 41 = 0x%04X (%u) | bits[15..0]: %s", reg41_val, reg41_val, bits_str);
 
   uint16_t charge_level_raw = this->get_register(data, length, 2);
   uint16_t reg13_val = this->get_register(data, length, 13);
@@ -497,14 +517,25 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
 }
 
 void Fbot::parse_settings_notification(const uint8_t *data, uint16_t length) {
-  // Дамп настроек 0x03 (уровень DEBUG)
-  char hex_buf[600];
+  // Дамп настроек 0x03 в две строки
+  char hex_buf[300];
+  uint16_t mid = (length > 84) ? 84 : length;
+
   size_t pos = 0;
-  for (uint16_t i = 0; i < length && pos + 4 < sizeof(hex_buf); i++) {
+  for (uint16_t i = 0; i < mid && pos + 4 < sizeof(hex_buf); i++) {
     pos += snprintf(hex_buf + pos, sizeof(hex_buf) - pos, "%02X ", data[i]);
   }
   hex_buf[pos] = '\0';
-  ESP_LOGD(TAG, "RX 0x03 (%u bytes) RAW: %s", length, hex_buf);
+  ESP_LOGD(TAG, "RX 0x03 (%u bytes) [000..%03u]: %s", length, mid - 1, hex_buf);
+
+  if (length > mid) {
+    pos = 0;
+    for (uint16_t i = mid; i < length && pos + 4 < sizeof(hex_buf); i++) {
+      pos += snprintf(hex_buf + pos, sizeof(hex_buf) - pos, "%02X ", data[i]);
+    }
+    hex_buf[pos] = '\0';
+    ESP_LOGD(TAG, "RX 0x03 (%u bytes) [%03u..%03u]: %s", length, mid, length - 1, hex_buf);
+  }
 
   uint16_t max_regs = (length > 6) ? (length - 6) / 2 : 0;
   for (uint16_t r = 0; r < max_regs; r++) {
