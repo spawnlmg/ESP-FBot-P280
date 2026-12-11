@@ -65,6 +65,7 @@ void Fbot::dump_config() {
   LOG_SENSOR("  ", "DC Input Power", this->dc_input_power_sensor_);
   LOG_SENSOR("  ", "Input Power", this->input_power_sensor_);
   LOG_SENSOR("  ", "Output Power", this->output_power_sensor_);
+  LOG_SENSOR("  ", "System Power", this->system_power_sensor_);
   LOG_SENSOR("  ", "AC In Voltage", this->ac_in_voltage_sensor_);
   LOG_SENSOR("  ", "Total Power", this->total_power_sensor_);
   LOG_SENSOR("  ", "Remaining Time", this->remaining_time_sensor_);
@@ -319,7 +320,7 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
     return;
   }
 
-  // Дамп пакета 0x04 в две строки, чтобы не упираться в лимит буфера ESP_LOGD (~512 байт)
+  // Raw dump of 0x04 packet in two lines (to fit ESP_LOGD buffer limit)
   char hex_buf[300];
   uint16_t mid = (length > 84) ? 84 : length;
 
@@ -339,7 +340,7 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
     ESP_LOGD(TAG, "RX 0x04 (%u bytes) [%03u..%03u]: %s", length, mid, length - 1, hex_buf);
   }
 
-  // Побитовый вывод Reg 41 (state_flags)
+  // Bitwise dump of Reg 41 (state_flags)
   uint16_t reg41_val = this->get_register(data, length, 41);
   char bits_str[20];
   for (int b = 15; b >= 0; b--) {
@@ -348,10 +349,7 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
   bits_str[16] = '\0';
   ESP_LOGD(TAG, "Reg 41 = 0x%04X (%u) | bits[15..0]: %s", reg41_val, reg41_val, bits_str);
 
-  uint16_t charge_level_raw = this->get_register(data, length, 2);
-  uint16_t reg13_val = this->get_register(data, length, 13);
-  ESP_LOGD(TAG, "charge_level_raw (reg2)=%u | reg13=%u", charge_level_raw, reg13_val);
-
+  // Non-zero registers dump for 0x04
   uint16_t max_regs = (length > 6) ? (length - 6) / 2 : 0;
   for (uint16_t r = 0; r < max_regs; r++) {
     uint16_t val = this->get_register(data, length, r);
@@ -368,6 +366,7 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
   
   // Charge level: register 2, values 1-5 map to 300W-1100W (increment by 200W)
   // 1 = 300, 2 = 500, 3 = 700, 4 = 900, 5 = 1100W
+  uint16_t charge_level_raw = this->get_register(data, length, 2);
   uint16_t charge_level_watts = 0;
   if (charge_level_raw >= 1 && charge_level_raw <= 5) {
     charge_level_watts = 300 + ((charge_level_raw - 1) * 200);
@@ -388,9 +387,12 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
   uint16_t dc_input_watts = this->get_register(data, length, 4);
   uint16_t input_watts = this->get_register(data, length, 6);
   uint16_t total_watts = this->get_register(data, length, 20);
-  float ac_in_voltage = this->get_register(data, length, 21) / 10.0f;
+  uint16_t reg21_raw = this->get_register(data, length, 21);
   uint16_t output_watts = this->get_register(data, length, 39);
   uint16_t state_flags = this->get_register(data, length, 41);
+  bool ac_grid_connected = (state_flags & STATE_AC_IN_BIT) != 0;
+  float ac_in_voltage = ac_grid_connected ? (reg21_raw * 0.1f) : 0.0f;
+  float system_watts = ac_grid_connected ? NAN : static_cast<float>(reg21_raw);
   float ac_out_voltage = this->get_register(data, length, 18) * 0.1f;
   float ac_out_frequency = this->get_register(data, length, 19) * 0.1f;
   float ac_in_frequency = this->get_register(data, length, 22) * 0.01f;
@@ -426,6 +428,9 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
   }
   if (this->output_power_sensor_ != nullptr) {
     this->output_power_sensor_->publish_state(output_watts);
+  }
+  if (this->system_power_sensor_ != nullptr) {
+    this->system_power_sensor_->publish_state(system_watts);
   }
   if (this->ac_in_voltage_sensor_ != nullptr) {
     this->ac_in_voltage_sensor_->publish_state(ac_in_voltage);
@@ -511,13 +516,13 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
     this->light_switch_->publish_state(light_state);
   }
   
-  ESP_LOGD(TAG, "Battery: %.1f%% S1:%.1f%%(con:%d) S2:%.1f%%(con:%d), Input: %dW, Output: %dW, AC In: %.1fV, USB: %d, DC: %d, AC: %d", 
+  ESP_LOGD(TAG, "Battery: %.1f%% S1:%.1f%%(con:%d) S2:%.1f%%(con:%d), Input: %dW, Output: %dW, USB: %d, DC: %d, AC: %d", 
            battery_percent, battery_percent_s1, battery_s1_connected, battery_percent_s2, battery_s2_connected, 
-           input_watts, output_watts, ac_in_voltage, usb_state, dc_state, ac_state);
+           input_watts, output_watts, usb_state, dc_state, ac_state);
 }
 
 void Fbot::parse_settings_notification(const uint8_t *data, uint16_t length) {
-  // Дамп настроек 0x03 в две строки
+  // Raw dump of 0x03 settings packet in two lines
   char hex_buf[300];
   uint16_t mid = (length > 84) ? 84 : length;
 
@@ -537,6 +542,7 @@ void Fbot::parse_settings_notification(const uint8_t *data, uint16_t length) {
     ESP_LOGD(TAG, "RX 0x03 (%u bytes) [%03u..%03u]: %s", length, mid, length - 1, hex_buf);
   }
 
+  // Non-zero registers dump for 0x03
   uint16_t max_regs = (length > 6) ? (length - 6) / 2 : 0;
   for (uint16_t r = 0; r < max_regs; r++) {
     uint16_t val = this->get_register(data, length, r);
@@ -876,6 +882,9 @@ void Fbot::reset_sensors_to_unknown() {
   }
   if (this->output_power_sensor_ != nullptr) {
     this->output_power_sensor_->publish_state(NAN);
+  }
+  if (this->system_power_sensor_ != nullptr) {
+    this->system_power_sensor_->publish_state(NAN);
   }
   if (this->ac_in_voltage_sensor_ != nullptr) {
     this->ac_in_voltage_sensor_->publish_state(NAN);
