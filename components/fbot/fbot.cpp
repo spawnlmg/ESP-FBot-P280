@@ -364,12 +364,12 @@ void Fbot::parse_notification(const uint8_t *data, uint16_t length) {
   float battery_percent_s1 = this->get_register(data, length, 53) / 10.0f - 1.0f;
   float battery_percent_s2 = this->get_register(data, length, 55) / 10.0f - 1.0f;
   
-  // Charge level: register 2, values 1-5 map to 300W-1100W (increment by 200W)
-  // 1 = 300, 2 = 500, 3 = 700, 4 = 900, 5 = 1100W
+  // Charge level: register 2, values 1-5 map to 600W-1800W (increment by 300W)
+  // 1 = 600, 2 = 900, 3 = 1200, 4 = 1500, 5 = 1800W
   uint16_t charge_level_raw = this->get_register(data, length, 2);
   uint16_t charge_level_watts = 0;
   if (charge_level_raw >= 1 && charge_level_raw <= 5) {
-    charge_level_watts = 300 + ((charge_level_raw - 1) * 200);
+    charge_level_watts = 600 + ((charge_level_raw - 1) * 300);
   }
   
   // Determine if extra batteries are connected (raw value of 0 means disconnected)
