@@ -26,6 +26,7 @@ CONF_INPUT_POWER = "input_power"
 CONF_AC_INPUT_POWER = "ac_input_power"
 CONF_DC_INPUT_POWER = "dc_input_power"
 CONF_OUTPUT_POWER = "output_power"
+CONF_SYSTEM_POWER = "system_power"
 CONF_AC_IN_VOLTAGE = "ac_in_voltage"
 CONF_TOTAL_POWER = "total_power"
 CONF_REMAINING_TIME = "remaining_time"
@@ -90,6 +91,12 @@ CONFIG_SCHEMA = cv.Schema(
             device_class=DEVICE_CLASS_POWER,
             state_class=STATE_CLASS_MEASUREMENT,
         ),
+        cv.Optional(CONF_SYSTEM_POWER): sensor.sensor_schema(
+            unit_of_measurement=UNIT_WATT,
+            accuracy_decimals=0,
+            device_class=DEVICE_CLASS_POWER,
+            state_class=STATE_CLASS_MEASUREMENT,
+        ),
         cv.Optional(CONF_AC_IN_VOLTAGE): sensor.sensor_schema(
             unit_of_measurement=UNIT_VOLT,
             accuracy_decimals=1,
@@ -126,19 +133,19 @@ CONFIG_SCHEMA = cv.Schema(
         ),
         cv.Optional(CONF_AC_OUT_VOLTAGE): sensor.sensor_schema(
             unit_of_measurement=UNIT_VOLT,
-            accuracy_decimals=1,
+            accuracy_decimals=2,
             device_class=DEVICE_CLASS_VOLTAGE,
             state_class=STATE_CLASS_MEASUREMENT,
         ),
         cv.Optional(CONF_AC_OUT_FREQUENCY): sensor.sensor_schema(
             unit_of_measurement=UNIT_HERTZ,
-            accuracy_decimals=1,
+            accuracy_decimals=2,
             device_class=DEVICE_CLASS_FREQUENCY,
             state_class=STATE_CLASS_MEASUREMENT,
         ),
         cv.Optional(CONF_AC_IN_FREQUENCY): sensor.sensor_schema(
             unit_of_measurement=UNIT_HERTZ,
-            accuracy_decimals=2,
+            accuracy_decimals=3,
             device_class=DEVICE_CLASS_FREQUENCY,
             state_class=STATE_CLASS_MEASUREMENT,
         ),
@@ -218,6 +225,10 @@ async def to_code(config):
         sens = await sensor.new_sensor(config[CONF_OUTPUT_POWER])
         cg.add(parent.set_output_power_sensor(sens))
     
+    if CONF_SYSTEM_POWER in config:
+        sens = await sensor.new_sensor(config[CONF_SYSTEM_POWER])
+        cg.add(parent.set_system_power_sensor(sens))
+
     if CONF_AC_IN_VOLTAGE in config:
         sens = await sensor.new_sensor(config[CONF_AC_IN_VOLTAGE])
         cg.add(parent.set_ac_in_voltage_sensor(sens))
